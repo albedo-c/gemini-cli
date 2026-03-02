@@ -639,21 +639,14 @@ export class GeminiClient {
       yield { type: GeminiEventType.LoopDetected };
       return turn;
     } else if (loopResult.count === 1) {
-      const feedback = [
-        {
-          text: `System: Potential loop detected. Details: ${loopResult.detail || 'Repetitive patterns identified'}. Please take a step back and confirm you're making forward progress. If not, take a step back, analyze your previous actions and rethink how you're approaching the problem. Avoid repeating the same tool calls or responses without new results.`,
-        },
-      ];
-      // Recursive call with feedback
-      turn = yield* this.sendMessageStream(
-        feedback,
+      return yield* this._recoverFromLoop(
+        loopResult,
         signal,
         prompt_id,
-        boundedTurns - 1,
+        boundedTurns,
         isInvalidStreamRetry,
         displayContent,
       );
-      return turn;
     }
 
     const routingContext: RoutingContext = {
@@ -710,22 +703,15 @@ export class GeminiClient {
         controller.abort();
         return turn;
       } else if (loopResult.count === 1) {
-        controller.abort();
-        const feedback = [
-          {
-            text: `System: Potential loop detected. Details: ${loopResult.detail || 'Repetitive patterns identified'}. Please take a step back and confirm you're making forward progress. If not, take a step back, analyze your previous actions and rethink how you're approaching the problem. Avoid repeating the same tool calls or responses without new results.`,
-          },
-        ];
-        // Recursive call with feedback
-        turn = yield* this.sendMessageStream(
-          feedback,
+        return yield* this._recoverFromLoop(
+          loopResult,
           signal,
           prompt_id,
-          boundedTurns - 1,
+          boundedTurns,
           isInvalidStreamRetry,
           displayContent,
+          controller,
         );
-        return turn;
       }
       yield event;
 
@@ -1150,5 +1136,34 @@ export class GeminiClient {
     if (result.maskedCount > 0) {
       this.getChat().setHistory(result.newHistory);
     }
+  }
+
+  /**
+   * Handles loop recovery by providing feedback to the model and initiating a new turn.
+   */
+  private _recoverFromLoop(
+    loopResult: { detail?: string },
+    signal: AbortSignal,
+    prompt_id: string,
+    boundedTurns: number,
+    isInvalidStreamRetry: boolean,
+    displayContent?: PartListUnion,
+    controllerToAbort?: AbortController,
+  ): AsyncGenerator<ServerGeminiStreamEvent, Turn> {
+    controllerToAbort?.abort();
+
+    const feedbackText = `System: Potential loop detected. Details: ${loopResult.detail || 'Repetitive patterns identified'}. Please take a step back and confirm you're making forward progress. If not, take a step back, analyze your previous actions and rethink how you're approaching the problem. Avoid repeating the same tool calls or responses without new results.`;
+
+    const feedback = [{ text: feedbackText }];
+
+    // Recursive call with feedback
+    return this.sendMessageStream(
+      feedback,
+      signal,
+      prompt_id,
+      boundedTurns - 1,
+      isInvalidStreamRetry,
+      displayContent,
+    );
   }
 }
