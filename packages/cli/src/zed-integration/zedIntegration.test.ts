@@ -569,494 +569,234 @@ describe('Session', () => {
         }),
       }),
     );
-  it('should await MCP initialization before processing a prompt', async () => {
-    const stream = createMockStream([
-      {
-        type: StreamEventType.CHUNK,
-        value: { candidates: [{ content: { parts: [{ text: 'Hi' }] } }] },
-      },
-    ]);
-    mockChat.sendMessageStream.mockResolvedValue(stream);
-
-    await session.prompt({
-      sessionId: 'session-1',
-      prompt: [{ type: 'text', text: 'test' }],
-    });
-
-    expect(mockConfig.waitForMcpInit).toHaveBeenCalledOnce();
-    const waitOrder = (mockConfig.waitForMcpInit as Mock).mock
-      .invocationCallOrder[0];
-    const sendOrder = (mockChat.sendMessageStream as Mock).mock
-      .invocationCallOrder[0];
-    expect(waitOrder).toBeLessThan(sendOrder);
-  });
-
-  it('should handle prompt with text response', async () => {
-    const stream = createMockStream([
-      {
-        type: StreamEventType.CHUNK,
-        value: {
-          candidates: [{ content: { parts: [{ text: 'Hello' }] } }],
+    it('should await MCP initialization before processing a prompt', async () => {
+      const stream = createMockStream([
+        {
+          type: StreamEventType.CHUNK,
+          value: { candidates: [{ content: { parts: [{ text: 'Hi' }] } }] },
         },
-      },
-    ]);
-    mockChat.sendMessageStream.mockResolvedValue(stream);
+      ]);
+      mockChat.sendMessageStream.mockResolvedValue(stream);
 
-    const result = await session.prompt({
-      sessionId: 'session-1',
-      prompt: [{ type: 'text', text: 'Hi' }],
-    });
-
-    expect(mockChat.sendMessageStream).toHaveBeenCalled();
-    expect(mockConnection.sessionUpdate).toHaveBeenCalledWith({
-      sessionId: 'session-1',
-      update: {
-        sessionUpdate: 'agent_message_chunk',
-        content: { type: 'text', text: 'Hello' },
-      },
-    });
-    expect(result).toEqual({ stopReason: 'end_turn' });
-  });
-
-  it('should handle /memory command', async () => {
-    const handleCommandSpy = vi
-      .spyOn(
-        (session as unknown as { commandHandler: CommandHandler })
-          .commandHandler,
-        'handleCommand',
-      )
-      .mockResolvedValue(true);
-
-    const result = await session.prompt({
-      sessionId: 'session-1',
-      prompt: [{ type: 'text', text: '/memory view' }],
-    });
-
-    expect(result).toEqual({ stopReason: 'end_turn' });
-    expect(handleCommandSpy).toHaveBeenCalledWith(
-      '/memory view',
-      expect.any(Object),
-    );
-    expect(mockChat.sendMessageStream).not.toHaveBeenCalled();
-  });
-
-  it('should handle /extensions command', async () => {
-    const handleCommandSpy = vi
-      .spyOn(
-        (session as unknown as { commandHandler: CommandHandler })
-          .commandHandler,
-        'handleCommand',
-      )
-      .mockResolvedValue(true);
-
-    const result = await session.prompt({
-      sessionId: 'session-1',
-      prompt: [{ type: 'text', text: '/extensions list' }],
-    });
-
-    expect(result).toEqual({ stopReason: 'end_turn' });
-    expect(handleCommandSpy).toHaveBeenCalledWith(
-      '/extensions list',
-      expect.any(Object),
-    );
-    expect(mockChat.sendMessageStream).not.toHaveBeenCalled();
-  });
-
-  it('should handle /extensions explore command', async () => {
-    const handleCommandSpy = vi
-      .spyOn(
-        (session as unknown as { commandHandler: CommandHandler })
-          .commandHandler,
-        'handleCommand',
-      )
-      .mockResolvedValue(true);
-
-    const result = await session.prompt({
-      sessionId: 'session-1',
-      prompt: [{ type: 'text', text: '/extensions explore' }],
-    });
-
-    expect(result).toEqual({ stopReason: 'end_turn' });
-    expect(handleCommandSpy).toHaveBeenCalledWith(
-      '/extensions explore',
-      expect.any(Object),
-    );
-    expect(mockChat.sendMessageStream).not.toHaveBeenCalled();
-  });
-
-  it('should handle /restore command', async () => {
-    const handleCommandSpy = vi
-      .spyOn(
-        (session as unknown as { commandHandler: CommandHandler })
-          .commandHandler,
-        'handleCommand',
-      )
-      .mockResolvedValue(true);
-
-    const result = await session.prompt({
-      sessionId: 'session-1',
-      prompt: [{ type: 'text', text: '/restore' }],
-    });
-
-    expect(result).toEqual({ stopReason: 'end_turn' });
-    expect(handleCommandSpy).toHaveBeenCalledWith(
-      '/restore',
-      expect.any(Object),
-    );
-    expect(mockChat.sendMessageStream).not.toHaveBeenCalled();
-  });
-
-  it('should handle /init command', async () => {
-    const handleCommandSpy = vi
-      .spyOn(
-        (session as unknown as { commandHandler: CommandHandler })
-          .commandHandler,
-        'handleCommand',
-      )
-      .mockResolvedValue(true);
-
-    const result = await session.prompt({
-      sessionId: 'session-1',
-      prompt: [{ type: 'text', text: '/init' }],
-    });
-
-    expect(result).toEqual({ stopReason: 'end_turn' });
-    expect(handleCommandSpy).toHaveBeenCalledWith('/init', expect.any(Object));
-    expect(mockChat.sendMessageStream).not.toHaveBeenCalled();
-  });
-
-  it('should handle tool calls', async () => {
-    const stream1 = createMockStream([
-      {
-        type: StreamEventType.CHUNK,
-        value: {
-          functionCalls: [{ name: 'test_tool', args: { foo: 'bar' } }],
-        },
-      },
-    ]);
-    const stream2 = createMockStream([
-      {
-        type: StreamEventType.CHUNK,
-        value: {
-          candidates: [{ content: { parts: [{ text: 'Result' }] } }],
-        },
-      },
-    ]);
-
-    mockChat.sendMessageStream
-      .mockResolvedValueOnce(stream1)
-      .mockResolvedValueOnce(stream2);
-
-    const result = await session.prompt({
-      sessionId: 'session-1',
-      prompt: [{ type: 'text', text: 'Call tool' }],
-    });
-
-    expect(mockToolRegistry.getTool).toHaveBeenCalledWith('test_tool');
-    expect(mockTool.build).toHaveBeenCalledWith({ foo: 'bar' });
-    expect(mockConnection.sessionUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        update: expect.objectContaining({
-          sessionUpdate: 'tool_call',
-          status: 'in_progress',
-          kind: 'read',
-        }),
-      }),
-    );
-    expect(mockConnection.sessionUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        update: expect.objectContaining({
-          sessionUpdate: 'tool_call_update',
-          status: 'completed',
-        }),
-      }),
-    );
-    expect(result).toEqual({ stopReason: 'end_turn' });
-  });
-
-  it('should handle tool call permission request', async () => {
-    const confirmationDetails = {
-      type: 'info',
-      onConfirm: vi.fn(),
-    };
-    mockTool.build.mockReturnValue({
-      getDescription: () => 'Test Tool',
-      toolLocations: () => [],
-      shouldConfirmExecute: vi.fn().mockResolvedValue(confirmationDetails),
-      execute: vi.fn().mockResolvedValue({ llmContent: 'Tool Result' }),
-    });
-
-    mockConnection.requestPermission.mockResolvedValue({
-      outcome: {
-        outcome: 'selected',
-        optionId: ToolConfirmationOutcome.ProceedOnce,
-      },
-    });
-
-    const stream1 = createMockStream([
-      {
-        type: StreamEventType.CHUNK,
-        value: {
-          functionCalls: [{ name: 'test_tool', args: {} }],
-        },
-      },
-    ]);
-    const stream2 = createMockStream([
-      {
-        type: StreamEventType.CHUNK,
-        value: { candidates: [] },
-      },
-    ]);
-
-    mockChat.sendMessageStream
-      .mockResolvedValueOnce(stream1)
-      .mockResolvedValueOnce(stream2);
-
-    await session.prompt({
-      sessionId: 'session-1',
-      prompt: [{ type: 'text', text: 'Call tool' }],
-    });
-
-    expect(mockConnection.requestPermission).toHaveBeenCalled();
-    expect(confirmationDetails.onConfirm).toHaveBeenCalledWith(
-      ToolConfirmationOutcome.ProceedOnce,
-    );
-  });
-
-  it('should use filePath for ACP diff content in permission request', async () => {
-    const confirmationDetails = {
-      type: 'edit',
-      title: 'Confirm Write: test.txt',
-      fileName: 'test.txt',
-      filePath: '/tmp/test.txt',
-      originalContent: 'old',
-      newContent: 'new',
-      onConfirm: vi.fn(),
-    };
-    mockTool.build.mockReturnValue({
-      getDescription: () => 'Test Tool',
-      toolLocations: () => [],
-      shouldConfirmExecute: vi.fn().mockResolvedValue(confirmationDetails),
-      execute: vi.fn().mockResolvedValue({ llmContent: 'Tool Result' }),
-    });
-
-    mockConnection.requestPermission.mockResolvedValue({
-      outcome: {
-        outcome: 'selected',
-        optionId: ToolConfirmationOutcome.ProceedOnce,
-      },
-    });
-
-    const stream1 = createMockStream([
-      {
-        type: StreamEventType.CHUNK,
-        value: {
-          functionCalls: [{ name: 'test_tool', args: {} }],
-        },
-      },
-    ]);
-    const stream2 = createMockStream([
-      {
-        type: StreamEventType.CHUNK,
-        value: { candidates: [] },
-      },
-    ]);
-
-    mockChat.sendMessageStream
-      .mockResolvedValueOnce(stream1)
-      .mockResolvedValueOnce(stream2);
-
-    await session.prompt({
-      sessionId: 'session-1',
-      prompt: [{ type: 'text', text: 'Call tool' }],
-    });
-
-    expect(mockConnection.requestPermission).toHaveBeenCalledWith(
-      expect.objectContaining({
-        toolCall: expect.objectContaining({
-          content: expect.arrayContaining([
-            expect.objectContaining({
-              type: 'diff',
-              path: '/tmp/test.txt',
-              oldText: 'old',
-              newText: 'new',
-            }),
-          ]),
-        }),
-      }),
-    );
-  });
-
-  it('should use filePath for ACP diff content in tool result', async () => {
-    mockTool.build.mockReturnValue({
-      getDescription: () => 'Test Tool',
-      toolLocations: () => [],
-      shouldConfirmExecute: vi.fn().mockResolvedValue(null),
-      execute: vi.fn().mockResolvedValue({
-        llmContent: 'Tool Result',
-        returnDisplay: {
-          fileName: 'test.txt',
-          filePath: '/tmp/test.txt',
-          originalContent: 'old',
-          newContent: 'new',
-        },
-      }),
-    });
-
-    const stream1 = createMockStream([
-      {
-        type: StreamEventType.CHUNK,
-        value: {
-          functionCalls: [{ name: 'test_tool', args: {} }],
-        },
-      },
-    ]);
-    const stream2 = createMockStream([
-      {
-        type: StreamEventType.CHUNK,
-        value: { candidates: [] },
-      },
-    ]);
-
-    mockChat.sendMessageStream
-      .mockResolvedValueOnce(stream1)
-      .mockResolvedValueOnce(stream2);
-
-    await session.prompt({
-      sessionId: 'session-1',
-      prompt: [{ type: 'text', text: 'Call tool' }],
-    });
-
-    const updateCalls = mockConnection.sessionUpdate.mock.calls.map(
-      (call) => call[0],
-    );
-    const toolCallUpdate = updateCalls.find(
-      (call) => call.update?.sessionUpdate === 'tool_call_update',
-    );
-
-    expect(toolCallUpdate).toEqual(
-      expect.objectContaining({
-        update: expect.objectContaining({
-          content: expect.arrayContaining([
-            expect.objectContaining({
-              type: 'diff',
-              path: '/tmp/test.txt',
-              oldText: 'old',
-              newText: 'new',
-            }),
-          ]),
-        }),
-      }),
-    );
-  });
-
-  it('should handle tool call cancellation by user', async () => {
-    const confirmationDetails = {
-      type: 'info',
-      onConfirm: vi.fn(),
-    };
-    mockTool.build.mockReturnValue({
-      getDescription: () => 'Test Tool',
-      toolLocations: () => [],
-      shouldConfirmExecute: vi.fn().mockResolvedValue(confirmationDetails),
-      execute: vi.fn().mockResolvedValue({ llmContent: 'Tool Result' }),
-    });
-
-    mockConnection.requestPermission.mockResolvedValue({
-      outcome: { outcome: 'cancelled' },
-    });
-
-    const stream1 = createMockStream([
-      {
-        type: StreamEventType.CHUNK,
-        value: {
-          functionCalls: [{ name: 'test_tool', args: {} }],
-        },
-      },
-    ]);
-    const stream2 = createMockStream([
-      {
-        type: StreamEventType.CHUNK,
-        value: { candidates: [] },
-      },
-    ]);
-
-    mockChat.sendMessageStream
-      .mockResolvedValueOnce(stream1)
-      .mockResolvedValueOnce(stream2);
-
-    await session.prompt({
-      sessionId: 'session-1',
-      prompt: [{ type: 'text', text: 'Call tool' }],
-    });
-
-    // When cancelled, it sends an error response to the model
-    // We can verify that the second call to sendMessageStream contains the error
-    expect(mockChat.sendMessageStream).toHaveBeenCalledTimes(2);
-    const secondCallArgs = mockChat.sendMessageStream.mock.calls[1];
-    const parts = secondCallArgs[1]; // parts
-    expect(parts).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          functionResponse: expect.objectContaining({
-            response: {
-              error: expect.stringContaining('canceled by the user'),
-            },
-          }),
-        }),
-      ]),
-    );
-  });
-
-  it('should include _meta.kind in diff tool calls', async () => {
-    // Test 'add' (no original content)
-    const addConfirmation = {
-      type: 'edit',
-      fileName: 'new.txt',
-      originalContent: null,
-      newContent: 'New content',
-      onConfirm: vi.fn(),
-    };
-
-    // Test 'modify' (original and new content)
-    const modifyConfirmation = {
-      type: 'edit',
-      fileName: 'existing.txt',
-      originalContent: 'Old content',
-      newContent: 'New content',
-      onConfirm: vi.fn(),
-    };
-
-    // Test 'delete' (original content, no new content)
-    const deleteConfirmation = {
-      type: 'edit',
-      fileName: 'deleted.txt',
-      originalContent: 'Old content',
-      newContent: '',
-      onConfirm: vi.fn(),
-    };
-
-    const mockBuild = vi.fn();
-    mockTool.build = mockBuild;
-
-    // Helper to simulate tool call and check permission request
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const checkDiffKind = async (confirmation: any, expectedKind: string) => {
-      mockBuild.mockReturnValueOnce({
-        getDescription: () => 'Test Tool',
-        toolLocations: () => [],
-        shouldConfirmExecute: vi.fn().mockResolvedValue(confirmation),
-        execute: vi.fn().mockResolvedValue({ llmContent: 'Result' }),
+      await session.prompt({
+        sessionId: 'session-1',
+        prompt: [{ type: 'text', text: 'test' }],
       });
 
-      mockConnection.requestPermission.mockResolvedValueOnce({
+      expect(mockConfig.waitForMcpInit).toHaveBeenCalledOnce();
+      const waitOrder = (mockConfig.waitForMcpInit as Mock).mock
+        .invocationCallOrder[0];
+      const sendOrder = (mockChat.sendMessageStream as Mock).mock
+        .invocationCallOrder[0];
+      expect(waitOrder).toBeLessThan(sendOrder);
+    });
+
+    it('should handle prompt with text response', async () => {
+      const stream = createMockStream([
+        {
+          type: StreamEventType.CHUNK,
+          value: {
+            candidates: [{ content: { parts: [{ text: 'Hello' }] } }],
+          },
+        },
+      ]);
+      mockChat.sendMessageStream.mockResolvedValue(stream);
+
+      const result = await session.prompt({
+        sessionId: 'session-1',
+        prompt: [{ type: 'text', text: 'Hi' }],
+      });
+
+      expect(mockChat.sendMessageStream).toHaveBeenCalled();
+      expect(mockConnection.sessionUpdate).toHaveBeenCalledWith({
+        sessionId: 'session-1',
+        update: {
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: 'Hello' },
+        },
+      });
+      expect(result).toEqual({ stopReason: 'end_turn' });
+    });
+
+    it('should handle /memory command', async () => {
+      const handleCommandSpy = vi
+        .spyOn(
+          (session as unknown as { commandHandler: CommandHandler })
+            .commandHandler,
+          'handleCommand',
+        )
+        .mockResolvedValue(true);
+
+      const result = await session.prompt({
+        sessionId: 'session-1',
+        prompt: [{ type: 'text', text: '/memory view' }],
+      });
+
+      expect(result).toEqual({ stopReason: 'end_turn' });
+      expect(handleCommandSpy).toHaveBeenCalledWith(
+        '/memory view',
+        expect.any(Object),
+      );
+      expect(mockChat.sendMessageStream).not.toHaveBeenCalled();
+    });
+
+    it('should handle /extensions command', async () => {
+      const handleCommandSpy = vi
+        .spyOn(
+          (session as unknown as { commandHandler: CommandHandler })
+            .commandHandler,
+          'handleCommand',
+        )
+        .mockResolvedValue(true);
+
+      const result = await session.prompt({
+        sessionId: 'session-1',
+        prompt: [{ type: 'text', text: '/extensions list' }],
+      });
+
+      expect(result).toEqual({ stopReason: 'end_turn' });
+      expect(handleCommandSpy).toHaveBeenCalledWith(
+        '/extensions list',
+        expect.any(Object),
+      );
+      expect(mockChat.sendMessageStream).not.toHaveBeenCalled();
+    });
+
+    it('should handle /extensions explore command', async () => {
+      const handleCommandSpy = vi
+        .spyOn(
+          (session as unknown as { commandHandler: CommandHandler })
+            .commandHandler,
+          'handleCommand',
+        )
+        .mockResolvedValue(true);
+
+      const result = await session.prompt({
+        sessionId: 'session-1',
+        prompt: [{ type: 'text', text: '/extensions explore' }],
+      });
+
+      expect(result).toEqual({ stopReason: 'end_turn' });
+      expect(handleCommandSpy).toHaveBeenCalledWith(
+        '/extensions explore',
+        expect.any(Object),
+      );
+      expect(mockChat.sendMessageStream).not.toHaveBeenCalled();
+    });
+
+    it('should handle /restore command', async () => {
+      const handleCommandSpy = vi
+        .spyOn(
+          (session as unknown as { commandHandler: CommandHandler })
+            .commandHandler,
+          'handleCommand',
+        )
+        .mockResolvedValue(true);
+
+      const result = await session.prompt({
+        sessionId: 'session-1',
+        prompt: [{ type: 'text', text: '/restore' }],
+      });
+
+      expect(result).toEqual({ stopReason: 'end_turn' });
+      expect(handleCommandSpy).toHaveBeenCalledWith(
+        '/restore',
+        expect.any(Object),
+      );
+      expect(mockChat.sendMessageStream).not.toHaveBeenCalled();
+    });
+
+    it('should handle /init command', async () => {
+      const handleCommandSpy = vi
+        .spyOn(
+          (session as unknown as { commandHandler: CommandHandler })
+            .commandHandler,
+          'handleCommand',
+        )
+        .mockResolvedValue(true);
+
+      const result = await session.prompt({
+        sessionId: 'session-1',
+        prompt: [{ type: 'text', text: '/init' }],
+      });
+
+      expect(result).toEqual({ stopReason: 'end_turn' });
+      expect(handleCommandSpy).toHaveBeenCalledWith(
+        '/init',
+        expect.any(Object),
+      );
+      expect(mockChat.sendMessageStream).not.toHaveBeenCalled();
+    });
+
+    it('should handle tool calls', async () => {
+      const stream1 = createMockStream([
+        {
+          type: StreamEventType.CHUNK,
+          value: {
+            functionCalls: [{ name: 'test_tool', args: { foo: 'bar' } }],
+          },
+        },
+      ]);
+      const stream2 = createMockStream([
+        {
+          type: StreamEventType.CHUNK,
+          value: {
+            candidates: [{ content: { parts: [{ text: 'Result' }] } }],
+          },
+        },
+      ]);
+
+      mockChat.sendMessageStream
+        .mockResolvedValueOnce(stream1)
+        .mockResolvedValueOnce(stream2);
+
+      const result = await session.prompt({
+        sessionId: 'session-1',
+        prompt: [{ type: 'text', text: 'Call tool' }],
+      });
+
+      expect(mockToolRegistry.getTool).toHaveBeenCalledWith('test_tool');
+      expect(mockTool.build).toHaveBeenCalledWith({ foo: 'bar' });
+      expect(mockConnection.sessionUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          update: expect.objectContaining({
+            sessionUpdate: 'tool_call',
+            status: 'in_progress',
+            kind: 'read',
+          }),
+        }),
+      );
+      expect(mockConnection.sessionUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          update: expect.objectContaining({
+            sessionUpdate: 'tool_call_update',
+            status: 'completed',
+          }),
+        }),
+      );
+      expect(result).toEqual({ stopReason: 'end_turn' });
+    });
+
+    it('should handle tool call permission request', async () => {
+      const confirmationDetails = {
+        type: 'info',
+        onConfirm: vi.fn(),
+      };
+      mockTool.build.mockReturnValue({
+        getDescription: () => 'Test Tool',
+        toolLocations: () => [],
+        shouldConfirmExecute: vi.fn().mockResolvedValue(confirmationDetails),
+        execute: vi.fn().mockResolvedValue({ llmContent: 'Tool Result' }),
+      });
+
+      mockConnection.requestPermission.mockResolvedValue({
         outcome: {
           outcome: 'selected',
           optionId: ToolConfirmationOutcome.ProceedOnce,
         },
       });
 
-      const stream = createMockStream([
+      const stream1 = createMockStream([
         {
           type: StreamEventType.CHUNK,
           value: {
@@ -1064,11 +804,70 @@ describe('Session', () => {
           },
         },
       ]);
-      const emptyStream = createMockStream([]);
+      const stream2 = createMockStream([
+        {
+          type: StreamEventType.CHUNK,
+          value: { candidates: [] },
+        },
+      ]);
 
       mockChat.sendMessageStream
-        .mockResolvedValueOnce(stream)
-        .mockResolvedValueOnce(emptyStream);
+        .mockResolvedValueOnce(stream1)
+        .mockResolvedValueOnce(stream2);
+
+      await session.prompt({
+        sessionId: 'session-1',
+        prompt: [{ type: 'text', text: 'Call tool' }],
+      });
+
+      expect(mockConnection.requestPermission).toHaveBeenCalled();
+      expect(confirmationDetails.onConfirm).toHaveBeenCalledWith(
+        ToolConfirmationOutcome.ProceedOnce,
+      );
+    });
+
+    it('should use filePath for ACP diff content in permission request', async () => {
+      const confirmationDetails = {
+        type: 'edit',
+        title: 'Confirm Write: test.txt',
+        fileName: 'test.txt',
+        filePath: '/tmp/test.txt',
+        originalContent: 'old',
+        newContent: 'new',
+        onConfirm: vi.fn(),
+      };
+      mockTool.build.mockReturnValue({
+        getDescription: () => 'Test Tool',
+        toolLocations: () => [],
+        shouldConfirmExecute: vi.fn().mockResolvedValue(confirmationDetails),
+        execute: vi.fn().mockResolvedValue({ llmContent: 'Tool Result' }),
+      });
+
+      mockConnection.requestPermission.mockResolvedValue({
+        outcome: {
+          outcome: 'selected',
+          optionId: ToolConfirmationOutcome.ProceedOnce,
+        },
+      });
+
+      const stream1 = createMockStream([
+        {
+          type: StreamEventType.CHUNK,
+          value: {
+            functionCalls: [{ name: 'test_tool', args: {} }],
+          },
+        },
+      ]);
+      const stream2 = createMockStream([
+        {
+          type: StreamEventType.CHUNK,
+          value: { candidates: [] },
+        },
+      ]);
+
+      mockChat.sendMessageStream
+        .mockResolvedValueOnce(stream1)
+        .mockResolvedValueOnce(stream2);
 
       await session.prompt({
         sessionId: 'session-1',
@@ -1081,324 +880,532 @@ describe('Session', () => {
             content: expect.arrayContaining([
               expect.objectContaining({
                 type: 'diff',
-                _meta: { kind: expectedKind },
+                path: '/tmp/test.txt',
+                oldText: 'old',
+                newText: 'new',
               }),
             ]),
           }),
         }),
       );
-    };
-
-    await checkDiffKind(addConfirmation, 'add');
-    await checkDiffKind(modifyConfirmation, 'modify');
-    await checkDiffKind(deleteConfirmation, 'delete');
-  });
-
-  it('should handle @path resolution', async () => {
-    (path.resolve as unknown as Mock).mockReturnValue('/tmp/file.txt');
-    (fs.stat as unknown as Mock).mockResolvedValue({
-      isDirectory: () => false,
     });
-    (isWithinRoot as unknown as Mock).mockReturnValue(true);
 
-    const stream = createMockStream([
-      {
-        type: StreamEventType.CHUNK,
-        value: { candidates: [] },
-      },
-    ]);
-    mockChat.sendMessageStream.mockResolvedValue(stream);
+    it('should use filePath for ACP diff content in tool result', async () => {
+      mockTool.build.mockReturnValue({
+        getDescription: () => 'Test Tool',
+        toolLocations: () => [],
+        shouldConfirmExecute: vi.fn().mockResolvedValue(null),
+        execute: vi.fn().mockResolvedValue({
+          llmContent: 'Tool Result',
+          returnDisplay: {
+            fileName: 'test.txt',
+            filePath: '/tmp/test.txt',
+            originalContent: 'old',
+            newContent: 'new',
+          },
+        }),
+      });
 
-    await session.prompt({
-      sessionId: 'session-1',
-      prompt: [
-        { type: 'text', text: 'Read' },
+      const stream1 = createMockStream([
         {
-          type: 'resource_link',
-          uri: 'file://file.txt',
-          mimeType: 'text/plain',
-          name: 'file.txt',
+          type: StreamEventType.CHUNK,
+          value: {
+            functionCalls: [{ name: 'test_tool', args: {} }],
+          },
         },
-      ],
-    });
+      ]);
+      const stream2 = createMockStream([
+        {
+          type: StreamEventType.CHUNK,
+          value: { candidates: [] },
+        },
+      ]);
 
-    expect(path.resolve).toHaveBeenCalled();
-    expect(fs.stat).toHaveBeenCalled();
+      mockChat.sendMessageStream
+        .mockResolvedValueOnce(stream1)
+        .mockResolvedValueOnce(stream2);
 
-    // Verify ReadManyFilesTool was used (implicitly by checking if sendMessageStream was called with resolved content)
-    // Since we mocked ReadManyFilesTool to return specific content, we can check the args passed to sendMessageStream
-    expect(mockChat.sendMessageStream).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.arrayContaining([
-        expect.objectContaining({
-          text: expect.stringContaining('Content from @file.txt'),
-        }),
-      ]),
-      expect.anything(),
-      expect.any(AbortSignal),
-      LlmRole.MAIN,
-    );
-  });
-
-  it('should handle cancellation during prompt', async () => {
-    let streamController: ReadableStreamDefaultController<unknown>;
-    const stream = new ReadableStream({
-      start(controller) {
-        streamController = controller;
-      },
-    });
-
-    let streamStarted: (value: unknown) => void;
-    const streamStartedPromise = new Promise((resolve) => {
-      streamStarted = resolve;
-    });
-
-    // Adapt web stream to async iterable
-    async function* asyncStream() {
-      process.stdout.write('TEST: asyncStream started\n');
-      streamStarted(true);
-      const reader = stream.getReader();
-      try {
-        while (true) {
-          process.stdout.write('TEST: waiting for read\n');
-          const { done, value } = await reader.read();
-          process.stdout.write(`TEST: read returned done=${done}\n`);
-          if (done) break;
-          yield value;
-        }
-      } finally {
-        process.stdout.write('TEST: releasing lock\n');
-        reader.releaseLock();
-      }
-    }
-
-    mockChat.sendMessageStream.mockResolvedValue(asyncStream());
-
-    process.stdout.write('TEST: calling prompt\n');
-    const promptPromise = session.prompt({
-      sessionId: 'session-1',
-      prompt: [{ type: 'text', text: 'Hi' }],
-    });
-
-    process.stdout.write('TEST: waiting for streamStarted\n');
-    await streamStartedPromise;
-    process.stdout.write('TEST: streamStarted\n');
-    await session.cancelPendingPrompt();
-    process.stdout.write('TEST: cancelled\n');
-
-    // Close the stream to allow prompt loop to continue and check aborted signal
-    streamController!.close();
-    process.stdout.write('TEST: stream closed\n');
-
-    const result = await promptPromise;
-    process.stdout.write(`TEST: result received ${JSON.stringify(result)}\n`);
-    expect(result).toEqual({ stopReason: 'cancelled' });
-  });
-
-  it('should handle rate limit error', async () => {
-    const error = new Error('Rate limit');
-    (error as unknown as { status: number }).status = 429;
-    mockChat.sendMessageStream.mockRejectedValue(error);
-
-    await expect(
-      session.prompt({
+      await session.prompt({
         sessionId: 'session-1',
-        prompt: [{ type: 'text', text: 'Hi' }],
-      }),
-    ).rejects.toMatchObject({
-      code: 429,
-      message: 'Rate limit exceeded. Try again later.',
-    });
-  });
+        prompt: [{ type: 'text', text: 'Call tool' }],
+      });
 
-  it('should handle tool execution error', async () => {
-    mockTool.build.mockReturnValue({
-      getDescription: () => 'Test Tool',
-      toolLocations: () => [],
-      shouldConfirmExecute: vi.fn().mockResolvedValue(null),
-      execute: vi.fn().mockRejectedValue(new Error('Tool failed')),
-    });
+      const updateCalls = mockConnection.sessionUpdate.mock.calls.map(
+        (call) => call[0],
+      );
+      const toolCallUpdate = updateCalls.find(
+        (call) => call.update?.sessionUpdate === 'tool_call_update',
+      );
 
-    const stream1 = createMockStream([
-      {
-        type: StreamEventType.CHUNK,
-        value: {
-          functionCalls: [{ name: 'test_tool', args: {} }],
-        },
-      },
-    ]);
-    const stream2 = createMockStream([
-      {
-        type: StreamEventType.CHUNK,
-        value: { candidates: [] },
-      },
-    ]);
-
-    mockChat.sendMessageStream
-      .mockResolvedValueOnce(stream1)
-      .mockResolvedValueOnce(stream2);
-
-    await session.prompt({
-      sessionId: 'session-1',
-      prompt: [{ type: 'text', text: 'Call tool' }],
-    });
-
-    expect(mockConnection.sessionUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        update: expect.objectContaining({
-          sessionUpdate: 'tool_call_update',
-          status: 'failed',
-          content: expect.arrayContaining([
-            expect.objectContaining({
-              content: expect.objectContaining({ text: 'Tool failed' }),
-            }),
-          ]),
-        }),
-      }),
-    );
-  });
-
-  it('should handle missing tool', async () => {
-    mockToolRegistry.getTool.mockReturnValue(undefined);
-
-    const stream1 = createMockStream([
-      {
-        type: StreamEventType.CHUNK,
-        value: {
-          functionCalls: [{ name: 'unknown_tool', args: {} }],
-        },
-      },
-    ]);
-    const stream2 = createMockStream([
-      {
-        type: StreamEventType.CHUNK,
-        value: { candidates: [] },
-      },
-    ]);
-
-    mockChat.sendMessageStream
-      .mockResolvedValueOnce(stream1)
-      .mockResolvedValueOnce(stream2);
-
-    await session.prompt({
-      sessionId: 'session-1',
-      prompt: [{ type: 'text', text: 'Call tool' }],
-    });
-
-    // Should send error response to model
-    expect(mockChat.sendMessageStream).toHaveBeenCalledTimes(2);
-    const secondCallArgs = mockChat.sendMessageStream.mock.calls[1];
-    const parts = secondCallArgs[1];
-    expect(parts).toEqual(
-      expect.arrayContaining([
+      expect(toolCallUpdate).toEqual(
         expect.objectContaining({
-          functionResponse: expect.objectContaining({
-            response: {
-              error: expect.stringContaining('not found in registry'),
-            },
+          update: expect.objectContaining({
+            content: expect.arrayContaining([
+              expect.objectContaining({
+                type: 'diff',
+                path: '/tmp/test.txt',
+                oldText: 'old',
+                newText: 'new',
+              }),
+            ]),
           }),
         }),
-      ]),
-    );
-  });
+      );
+    });
 
-  it('should ignore files based on configuration', async () => {
-    (
-      mockConfig.getFileService().shouldIgnoreFile as unknown as Mock
-    ).mockReturnValue(true);
-    const stream = createMockStream([
-      {
-        type: StreamEventType.CHUNK,
-        value: { candidates: [] },
-      },
-    ]);
-    mockChat.sendMessageStream.mockResolvedValue(stream);
+    it('should handle tool call cancellation by user', async () => {
+      const confirmationDetails = {
+        type: 'info',
+        onConfirm: vi.fn(),
+      };
+      mockTool.build.mockReturnValue({
+        getDescription: () => 'Test Tool',
+        toolLocations: () => [],
+        shouldConfirmExecute: vi.fn().mockResolvedValue(confirmationDetails),
+        execute: vi.fn().mockResolvedValue({ llmContent: 'Tool Result' }),
+      });
 
-    await session.prompt({
-      sessionId: 'session-1',
-      prompt: [
+      mockConnection.requestPermission.mockResolvedValue({
+        outcome: { outcome: 'cancelled' },
+      });
+
+      const stream1 = createMockStream([
         {
-          type: 'resource_link',
-          uri: 'file://ignored.txt',
-          mimeType: 'text/plain',
-          name: 'ignored.txt',
+          type: StreamEventType.CHUNK,
+          value: {
+            functionCalls: [{ name: 'test_tool', args: {} }],
+          },
         },
-      ],
-    });
-
-    // Should not read file
-    expect(mockToolRegistry.getTool).not.toHaveBeenCalledWith(
-      'read_many_files',
-    );
-  });
-
-  it('should handle directory resolution with glob', async () => {
-    (path.resolve as unknown as Mock).mockReturnValue('/tmp/dir');
-    (fs.stat as unknown as Mock).mockResolvedValue({
-      isDirectory: () => true,
-    });
-    (isWithinRoot as unknown as Mock).mockReturnValue(true);
-
-    const stream = createMockStream([
-      {
-        type: StreamEventType.CHUNK,
-        value: { candidates: [] },
-      },
-    ]);
-    mockChat.sendMessageStream.mockResolvedValue(stream);
-
-    await session.prompt({
-      sessionId: 'session-1',
-      prompt: [
+      ]);
+      const stream2 = createMockStream([
         {
-          type: 'resource_link',
-          uri: 'file://dir',
-          mimeType: 'text/plain',
-          name: 'dir',
+          type: StreamEventType.CHUNK,
+          value: { candidates: [] },
         },
-      ],
+      ]);
+
+      mockChat.sendMessageStream
+        .mockResolvedValueOnce(stream1)
+        .mockResolvedValueOnce(stream2);
+
+      await session.prompt({
+        sessionId: 'session-1',
+        prompt: [{ type: 'text', text: 'Call tool' }],
+      });
+
+      // When cancelled, it sends an error response to the model
+      // We can verify that the second call to sendMessageStream contains the error
+      expect(mockChat.sendMessageStream).toHaveBeenCalledTimes(2);
+      const secondCallArgs = mockChat.sendMessageStream.mock.calls[1];
+      const parts = secondCallArgs[1]; // parts
+      expect(parts).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            functionResponse: expect.objectContaining({
+              response: {
+                error: expect.stringContaining('canceled by the user'),
+              },
+            }),
+          }),
+        ]),
+      );
     });
 
-    // Should use glob
-    // ReadManyFilesTool is instantiated directly, so we check if the mock instance's build method was called
-    const MockReadManyFilesTool = ReadManyFilesTool as unknown as Mock;
-    const mockInstance =
-      MockReadManyFilesTool.mock.results[
-        MockReadManyFilesTool.mock.results.length - 1
-      ].value;
-    expect(mockInstance.build).toHaveBeenCalled();
-  });
+    it('should include _meta.kind in diff tool calls', async () => {
+      // Test 'add' (no original content)
+      const addConfirmation = {
+        type: 'edit',
+        fileName: 'new.txt',
+        originalContent: null,
+        newContent: 'New content',
+        onConfirm: vi.fn(),
+      };
 
-  it('should set mode on config', () => {
-    session.setMode(ApprovalMode.AUTO_EDIT);
-    expect(mockConfig.setApprovalMode).toHaveBeenCalledWith(
-      ApprovalMode.AUTO_EDIT,
-    );
-  });
+      // Test 'modify' (original and new content)
+      const modifyConfirmation = {
+        type: 'edit',
+        fileName: 'existing.txt',
+        originalContent: 'Old content',
+        newContent: 'New content',
+        onConfirm: vi.fn(),
+      };
 
-  it('should throw error for invalid mode', () => {
-    expect(() => session.setMode('invalid-mode')).toThrow(
-      'Invalid or unavailable mode: invalid-mode',
-    );
-  });
-  it('should handle unquoted commands from autocomplete (with empty leading parts)', async () => {
-    // Mock handleCommand to verify it gets called
-    const handleCommandSpy = vi
-      .spyOn(
-        (session as unknown as { commandHandler: CommandHandler })
-          .commandHandler,
-        'handleCommand',
-      )
-      .mockResolvedValue(true);
+      // Test 'delete' (original content, no new content)
+      const deleteConfirmation = {
+        type: 'edit',
+        fileName: 'deleted.txt',
+        originalContent: 'Old content',
+        newContent: '',
+        onConfirm: vi.fn(),
+      };
 
-    await session.prompt({
-      sessionId: 'session-1',
-      prompt: [
-        { type: 'text', text: '' },
-        { type: 'text', text: '/memory' },
-      ],
+      const mockBuild = vi.fn();
+      mockTool.build = mockBuild;
+
+      // Helper to simulate tool call and check permission request
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const checkDiffKind = async (confirmation: any, expectedKind: string) => {
+        mockBuild.mockReturnValueOnce({
+          getDescription: () => 'Test Tool',
+          toolLocations: () => [],
+          shouldConfirmExecute: vi.fn().mockResolvedValue(confirmation),
+          execute: vi.fn().mockResolvedValue({ llmContent: 'Result' }),
+        });
+
+        mockConnection.requestPermission.mockResolvedValueOnce({
+          outcome: {
+            outcome: 'selected',
+            optionId: ToolConfirmationOutcome.ProceedOnce,
+          },
+        });
+
+        const stream = createMockStream([
+          {
+            type: StreamEventType.CHUNK,
+            value: {
+              functionCalls: [{ name: 'test_tool', args: {} }],
+            },
+          },
+        ]);
+        const emptyStream = createMockStream([]);
+
+        mockChat.sendMessageStream
+          .mockResolvedValueOnce(stream)
+          .mockResolvedValueOnce(emptyStream);
+
+        await session.prompt({
+          sessionId: 'session-1',
+          prompt: [{ type: 'text', text: 'Call tool' }],
+        });
+
+        expect(mockConnection.requestPermission).toHaveBeenCalledWith(
+          expect.objectContaining({
+            toolCall: expect.objectContaining({
+              content: expect.arrayContaining([
+                expect.objectContaining({
+                  type: 'diff',
+                  _meta: { kind: expectedKind },
+                }),
+              ]),
+            }),
+          }),
+        );
+      };
+
+      await checkDiffKind(addConfirmation, 'add');
+      await checkDiffKind(modifyConfirmation, 'modify');
+      await checkDiffKind(deleteConfirmation, 'delete');
     });
 
-    expect(handleCommandSpy).toHaveBeenCalledWith('/memory', expect.anything());
+    it('should handle @path resolution', async () => {
+      (path.resolve as unknown as Mock).mockReturnValue('/tmp/file.txt');
+      (fs.stat as unknown as Mock).mockResolvedValue({
+        isDirectory: () => false,
+      });
+      (isWithinRoot as unknown as Mock).mockReturnValue(true);
+
+      const stream = createMockStream([
+        {
+          type: StreamEventType.CHUNK,
+          value: { candidates: [] },
+        },
+      ]);
+      mockChat.sendMessageStream.mockResolvedValue(stream);
+
+      await session.prompt({
+        sessionId: 'session-1',
+        prompt: [
+          { type: 'text', text: 'Read' },
+          {
+            type: 'resource_link',
+            uri: 'file://file.txt',
+            mimeType: 'text/plain',
+            name: 'file.txt',
+          },
+        ],
+      });
+
+      expect(path.resolve).toHaveBeenCalled();
+      expect(fs.stat).toHaveBeenCalled();
+
+      // Verify ReadManyFilesTool was used (implicitly by checking if sendMessageStream was called with resolved content)
+      // Since we mocked ReadManyFilesTool to return specific content, we can check the args passed to sendMessageStream
+      expect(mockChat.sendMessageStream).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.arrayContaining([
+          expect.objectContaining({
+            text: expect.stringContaining('Content from @file.txt'),
+          }),
+        ]),
+        expect.anything(),
+        expect.any(AbortSignal),
+        LlmRole.MAIN,
+      );
+    });
+
+    it('should handle cancellation during prompt', async () => {
+      let streamController: ReadableStreamDefaultController<unknown>;
+      const stream = new ReadableStream({
+        start(controller) {
+          streamController = controller;
+        },
+      });
+
+      let streamStarted: (value: unknown) => void;
+      const streamStartedPromise = new Promise((resolve) => {
+        streamStarted = resolve;
+      });
+
+      // Adapt web stream to async iterable
+      async function* asyncStream() {
+        process.stdout.write('TEST: asyncStream started\n');
+        streamStarted(true);
+        const reader = stream.getReader();
+        try {
+          while (true) {
+            process.stdout.write('TEST: waiting for read\n');
+            const { done, value } = await reader.read();
+            process.stdout.write(`TEST: read returned done=${done}\n`);
+            if (done) break;
+            yield value;
+          }
+        } finally {
+          process.stdout.write('TEST: releasing lock\n');
+          reader.releaseLock();
+        }
+      }
+
+      mockChat.sendMessageStream.mockResolvedValue(asyncStream());
+
+      process.stdout.write('TEST: calling prompt\n');
+      const promptPromise = session.prompt({
+        sessionId: 'session-1',
+        prompt: [{ type: 'text', text: 'Hi' }],
+      });
+
+      process.stdout.write('TEST: waiting for streamStarted\n');
+      await streamStartedPromise;
+      process.stdout.write('TEST: streamStarted\n');
+      await session.cancelPendingPrompt();
+      process.stdout.write('TEST: cancelled\n');
+
+      // Close the stream to allow prompt loop to continue and check aborted signal
+      streamController!.close();
+      process.stdout.write('TEST: stream closed\n');
+
+      const result = await promptPromise;
+      process.stdout.write(`TEST: result received ${JSON.stringify(result)}\n`);
+      expect(result).toEqual({ stopReason: 'cancelled' });
+    });
+
+    it('should handle rate limit error', async () => {
+      const error = new Error('Rate limit');
+      (error as unknown as { status: number }).status = 429;
+      mockChat.sendMessageStream.mockRejectedValue(error);
+
+      await expect(
+        session.prompt({
+          sessionId: 'session-1',
+          prompt: [{ type: 'text', text: 'Hi' }],
+        }),
+      ).rejects.toMatchObject({
+        code: 429,
+        message: 'Rate limit exceeded. Try again later.',
+      });
+    });
+
+    it('should handle tool execution error', async () => {
+      mockTool.build.mockReturnValue({
+        getDescription: () => 'Test Tool',
+        toolLocations: () => [],
+        shouldConfirmExecute: vi.fn().mockResolvedValue(null),
+        execute: vi.fn().mockRejectedValue(new Error('Tool failed')),
+      });
+
+      const stream1 = createMockStream([
+        {
+          type: StreamEventType.CHUNK,
+          value: {
+            functionCalls: [{ name: 'test_tool', args: {} }],
+          },
+        },
+      ]);
+      const stream2 = createMockStream([
+        {
+          type: StreamEventType.CHUNK,
+          value: { candidates: [] },
+        },
+      ]);
+
+      mockChat.sendMessageStream
+        .mockResolvedValueOnce(stream1)
+        .mockResolvedValueOnce(stream2);
+
+      await session.prompt({
+        sessionId: 'session-1',
+        prompt: [{ type: 'text', text: 'Call tool' }],
+      });
+
+      expect(mockConnection.sessionUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          update: expect.objectContaining({
+            sessionUpdate: 'tool_call_update',
+            status: 'failed',
+            content: expect.arrayContaining([
+              expect.objectContaining({
+                content: expect.objectContaining({ text: 'Tool failed' }),
+              }),
+            ]),
+          }),
+        }),
+      );
+    });
+
+    it('should handle missing tool', async () => {
+      mockToolRegistry.getTool.mockReturnValue(undefined);
+
+      const stream1 = createMockStream([
+        {
+          type: StreamEventType.CHUNK,
+          value: {
+            functionCalls: [{ name: 'unknown_tool', args: {} }],
+          },
+        },
+      ]);
+      const stream2 = createMockStream([
+        {
+          type: StreamEventType.CHUNK,
+          value: { candidates: [] },
+        },
+      ]);
+
+      mockChat.sendMessageStream
+        .mockResolvedValueOnce(stream1)
+        .mockResolvedValueOnce(stream2);
+
+      await session.prompt({
+        sessionId: 'session-1',
+        prompt: [{ type: 'text', text: 'Call tool' }],
+      });
+
+      // Should send error response to model
+      expect(mockChat.sendMessageStream).toHaveBeenCalledTimes(2);
+      const secondCallArgs = mockChat.sendMessageStream.mock.calls[1];
+      const parts = secondCallArgs[1];
+      expect(parts).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            functionResponse: expect.objectContaining({
+              response: {
+                error: expect.stringContaining('not found in registry'),
+              },
+            }),
+          }),
+        ]),
+      );
+    });
+
+    it('should ignore files based on configuration', async () => {
+      (
+        mockConfig.getFileService().shouldIgnoreFile as unknown as Mock
+      ).mockReturnValue(true);
+      const stream = createMockStream([
+        {
+          type: StreamEventType.CHUNK,
+          value: { candidates: [] },
+        },
+      ]);
+      mockChat.sendMessageStream.mockResolvedValue(stream);
+
+      await session.prompt({
+        sessionId: 'session-1',
+        prompt: [
+          {
+            type: 'resource_link',
+            uri: 'file://ignored.txt',
+            mimeType: 'text/plain',
+            name: 'ignored.txt',
+          },
+        ],
+      });
+
+      // Should not read file
+      expect(mockToolRegistry.getTool).not.toHaveBeenCalledWith(
+        'read_many_files',
+      );
+    });
+
+    it('should handle directory resolution with glob', async () => {
+      (path.resolve as unknown as Mock).mockReturnValue('/tmp/dir');
+      (fs.stat as unknown as Mock).mockResolvedValue({
+        isDirectory: () => true,
+      });
+      (isWithinRoot as unknown as Mock).mockReturnValue(true);
+
+      const stream = createMockStream([
+        {
+          type: StreamEventType.CHUNK,
+          value: { candidates: [] },
+        },
+      ]);
+      mockChat.sendMessageStream.mockResolvedValue(stream);
+
+      await session.prompt({
+        sessionId: 'session-1',
+        prompt: [
+          {
+            type: 'resource_link',
+            uri: 'file://dir',
+            mimeType: 'text/plain',
+            name: 'dir',
+          },
+        ],
+      });
+
+      // Should use glob
+      // ReadManyFilesTool is instantiated directly, so we check if the mock instance's build method was called
+      const MockReadManyFilesTool = ReadManyFilesTool as unknown as Mock;
+      const mockInstance =
+        MockReadManyFilesTool.mock.results[
+          MockReadManyFilesTool.mock.results.length - 1
+        ].value;
+      expect(mockInstance.build).toHaveBeenCalled();
+    });
+
+    it('should set mode on config', () => {
+      session.setMode(ApprovalMode.AUTO_EDIT);
+      expect(mockConfig.setApprovalMode).toHaveBeenCalledWith(
+        ApprovalMode.AUTO_EDIT,
+      );
+    });
+
+    it('should throw error for invalid mode', () => {
+      expect(() => session.setMode('invalid-mode')).toThrow(
+        'Invalid or unavailable mode: invalid-mode',
+      );
+    });
+    it('should handle unquoted commands from autocomplete (with empty leading parts)', async () => {
+      // Mock handleCommand to verify it gets called
+      const handleCommandSpy = vi
+        .spyOn(
+          (session as unknown as { commandHandler: CommandHandler })
+            .commandHandler,
+          'handleCommand',
+        )
+        .mockResolvedValue(true);
+
+      await session.prompt({
+        sessionId: 'session-1',
+        prompt: [
+          { type: 'text', text: '' },
+          { type: 'text', text: '/memory' },
+        ],
+      });
+
+      expect(handleCommandSpy).toHaveBeenCalledWith(
+        '/memory',
+        expect.anything(),
+      );
+    });
   });
 });
